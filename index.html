@@ -318,9 +318,10 @@ let mode = "include";   // include = 筛选出；exclude = 排除掉
 let bondPick = null;    // 剩余盟约里点中的那个：只看带它的干员，再点一次取消
 let tierPick = null;    // 剩余盟约面板里点中的等阶：只看该等阶，再点一次取消
 
-/* 主盟约：只看第一个主盟约（order 最小的），第二个及以后不算 */
+/* 主盟约：角色的所有主盟约都被禁掉，才算命中（只有一个主盟约的角色同样适用）；
+   无主盟约的角色对应筛选条里的「无主盟约」这一项 */
 function coreHit(x){
-  return selected.core.has(x._firstCore);
+  return x._core.every(n => selected.core.has(n));
 }
 
 /* 小盟约：角色没有主盟约，且它的小盟约全部都被勾上，才算命中 */
