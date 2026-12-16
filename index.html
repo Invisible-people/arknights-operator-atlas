@@ -143,6 +143,8 @@ main{padding:16px 18px 60px; max-width:1700px; margin:0 auto}
 .rb.on{border-color:#5ad1e6; background:rgba(90,209,230,.12)}
 .rb.on .rb-n{color:#dff6fb}
 .rb.on em{color:#5ad1e6; font-weight:700}
+.rb.tierchip{padding:3px 9px}
+.rb.tierchip .rb-n{font-weight:700; font-size:12px}
 .fitem.imgchip{
   flex-direction:column; gap:1px; padding:6px 8px 5px; border-radius:9px;
   position:relative; min-width:64px; align-items:center;
@@ -314,6 +316,7 @@ function buildFilters(){
 /* ---------- 两种模式 ---------- */
 let mode = "include";   // include = 筛选出；exclude = 排除掉
 let bondPick = null;    // 剩余盟约里点中的那个：只看带它的干员，再点一次取消
+let tierPick = null;    // 剩余盟约面板里点中的等阶：只看该等阶，再点一次取消
 
 /* 主盟约：只看第一个主盟约（order 最小的），第二个及以后不算 */
 function coreHit(x){
@@ -377,7 +380,7 @@ function cardHTML(x){
 }
 
 /* 剩余盟约：在当前筛选结果里，数一遍每个盟约还剩多少人 */
-function remHTML(count){
+function remHTML(count, tcount){
   const order = {};
   for(const x of DATA){ for(const b of (x.bonds || [])){
     if(!(b.name in order)) order[b.name] = b.kind === "core" ? 0 : 1;
@@ -386,16 +389,23 @@ function remHTML(count){
   const chip = ([name,c]) => `<button class="rb${name === bondPick ? " on" : ""}" data-bond="${esc(name)}">
       <img src="${bondImg(name)}" alt=""><span class="rb-n">${esc(name)}</span><em>${c}</em></button>`;
   const row = (label, arr) => arr.length
-    ? `<div class="rem-row"><span class="rem-lab">${label}</span><div class="rb-list">${arr.map(chip).join("")}</div></div>`
+    ? `<div class="rem-row"><span class="rem-lab">${label}</span><div class="rb-list">${arr.join("")}</div></div>`
     : "";
   const coreArr  = entries.filter(e => order[e[0]] === 0).sort((a,b)=> b[1] - a[1]);
   const extraArr = entries.filter(e => order[e[0]] === 1).sort((a,b)=> b[1] - a[1]);
+  const tierArr = [...tcount.keys()].sort((a,b)=> (+a) - (+b));
+  const tierChip = t => `<button class="rb tierchip${t === tierPick ? " on" : ""}" data-tier="${t}">
+      <span class="rb-n" style="color:${TIER_COLOR[+t] || "#d5dde5"}">${TIER_ROMAN[+t] || t}</span><em>${tcount.get(t)}</em></button>`;
+  const bits = [];
+  if(bondPick) bits.push(`「${esc(bondPick)}」`);
+  if(tierPick) bits.push(`${TIER_ROMAN[+tierPick] || tierPick} 阶`);
   return `<div class="rem">
-    <div class="rem-head"><b>剩余盟约</b>${bondPick
-      ? `只看「${esc(bondPick)}」 · 再点一次取消`
-      : "点一个盟约，只看带它的干员"}</div>
-    ${row("主盟约", coreArr)}
-    ${row("小盟约", extraArr)}
+    <div class="rem-head"><b>剩余盟约</b>${bits.length
+      ? `只看 ${bits.join(" + ")} · 再点一次取消`
+      : "点一个盟约或等阶，只看对应的干员"}</div>
+    ${row("等阶", tierArr.map(tierChip))}
+    ${row("主盟约", coreArr.map(chip))}
+    ${row("小盟约", extraArr.map(chip))}
   </div>`;
 }
 
@@ -403,18 +413,20 @@ function render(){
   const base = DATA.filter(x => mode === "include" ? matches(x) : !isExcluded(x))
     .sort((a,b)=> b.tier - a.tier || b.rarity - a.rarity || a.name.localeCompare(b.name,"zh"));
   const has = Object.values(selected).some(s => s.size);
-  if(!has) bondPick = null;
-  if(mode !== "exclude") bondPick = null;
+  if(!has || mode !== "exclude"){ bondPick = null; tierPick = null; }
 
   const count = new Map();
   for(const x of base){ for(const b of (x.bonds || [])){
     count.set(b.name, (count.get(b.name) || 0) + 1);
   } }
+  const tcount = new Map();
+  for(const x of base){ const t = String(x.tier); tcount.set(t, (tcount.get(t) || 0) + 1); }
   if(bondPick && !count.has(bondPick)) bondPick = null;
+  if(tierPick && !tcount.has(tierPick)) tierPick = null;
 
-  const list = bondPick
-    ? base.filter(x => (x.bonds || []).some(b => b.name === bondPick))
-    : base;
+  const list = base
+    .filter(x => !bondPick || (x.bonds || []).some(b => b.name === bondPick))
+    .filter(x => !tierPick || String(x.tier) === tierPick);
   const bar = document.getElementById("resultBar");
 
   if(mode === "include"){
@@ -426,8 +438,9 @@ function render(){
       (removed ? `　<span class="warn">已剔除 ${removed}</span>` : "　（没勾条件）");
   }
   if(bondPick) bar.innerHTML += `　<span class="ok">只看：${esc(bondPick)}</span>`;
+  if(tierPick) bar.innerHTML += `　<span class="ok">只看：${TIER_ROMAN[+tierPick] || tierPick} 阶</span>`;
 
-  const rem = mode === "exclude" && has && count.size ? remHTML(count) : "";
+  const rem = mode === "exclude" && has && (count.size || tcount.size) ? remHTML(count, tcount) : "";
   document.getElementById("app").innerHTML = rem + (list.length
     ? `<div class="cards">${list.map(cardHTML).join("")}</div>`
     : `<div class="empty">${mode === "include"
@@ -502,6 +515,7 @@ document.querySelectorAll(".mode").forEach(btn => {
   btn.addEventListener("click", () => {
     mode = btn.dataset.mode;
     bondPick = null;
+    tierPick = null;
     document.querySelectorAll(".mode").forEach(b => b.classList.toggle("on", b === btn));
     render();
   });
@@ -517,7 +531,11 @@ buildFilters();
 document.getElementById("app").addEventListener("click", e => {
   const b = e.target.closest(".rb");
   if(b){
-    bondPick = (bondPick === b.dataset.bond) ? null : b.dataset.bond;
+    if(b.dataset.tier !== undefined){
+      tierPick = (tierPick === b.dataset.tier) ? null : b.dataset.tier;
+    }else{
+      bondPick = (bondPick === b.dataset.bond) ? null : b.dataset.bond;
+    }
     render();
     return;
   }
